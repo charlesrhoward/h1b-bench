@@ -64,6 +64,17 @@ function itemKey(item: Item): string {
   return item.kind === "employer" ? `e-${item.hit.id}` : `o-${item.hit.soc_code}`;
 }
 
+function nextActive(active: number, key: string, count: number): number | null {
+  const step = ARROW_STEP[key];
+  if (step === undefined) return null;
+  return Math.min(Math.max(active + step, 0), count);
+}
+
+function resultHref(active: number, items: Item[], loading: boolean, query: string): string | null {
+  if (active < items.length) return items[active].href;
+  return loading ? null : viewAllHref(query);
+}
+
 export default function SiteSearch() {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -71,10 +82,17 @@ export default function SiteSearch() {
   const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  const [itemsQuery, setItemsQuery] = useState("");
   const [counts, setCounts] = useState({ employers: 0, occupations: 0 });
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
+  const dismissedRef = useRef(false);
+
+  const close = useCallback(() => {
+    dismissedRef.current = true;
+    setOpen(false);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,18 +108,20 @@ export default function SiteSearch() {
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(e.target as Node)) close();
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, []);
+  }, [close]);
 
   useEffect(() => {
     const term = query.trim();
+    dismissedRef.current = false;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       if (term.length < 2) {
         setItems([]);
+        setItemsQuery("");
         setCounts({ employers: 0, occupations: 0 });
         setLoading(false);
         return;
@@ -115,9 +135,10 @@ export default function SiteSearch() {
         const data = (await res.json()) as SearchResponse;
         if (controller.signal.aborted) return;
         setItems(toItems(data));
+        setItemsQuery(term);
         setCounts({ employers: data.employers.length, occupations: data.occupations.length });
         setActive(0);
-        setOpen(true);
+        if (!dismissedRef.current) setOpen(true);
       } catch {
         // aborted or offline — keep previous state
       } finally {
@@ -132,29 +153,34 @@ export default function SiteSearch() {
 
   const go = useCallback(
     (href: string) => {
-      setOpen(false);
+      close();
       router.push(href);
     },
-    [router],
+    [router, close],
   );
+
+  const term = query.trim();
+  const currentResults = itemsQuery === term;
+  const visibleItems = currentResults ? items : [];
+  const visibleEmployerCount = currentResults ? counts.employers : 0;
+  const searching = loading || (term.length >= 2 && !currentResults);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
-      setOpen(false);
+      close();
       inputRef.current?.blur();
       return;
     }
     if (!open) return;
-    const step = ARROW_STEP[e.key];
-    if (step !== undefined) {
+    const next = nextActive(active, e.key, visibleItems.length);
+    if (next !== null) {
       e.preventDefault();
-      // items.length = "view all" row
-      setActive((i) => Math.min(Math.max(i + step, 0), items.length));
+      setActive(next);
       return;
     }
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const href = active < items.length ? items[active].href : viewAllHref(query);
+    const href = resultHref(active, visibleItems, searching, query);
     if (href) go(href);
   };
 
@@ -164,7 +190,7 @@ export default function SiteSearch() {
       ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  const showDropdown = open && query.trim().length >= 2;
+  const showDropdown = open && term.length >= 2;
 
   return (
     <div ref={rootRef} className="relative w-full">
@@ -178,7 +204,11 @@ export default function SiteSearch() {
         ref={inputRef}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        onFocus={() => query.trim().length >= 2 && setOpen(true)}
+        onFocus={() => {
+          if (term.length < 2) return;
+          dismissedRef.current = false;
+          setOpen(true);
+        }}
         onKeyDown={onKeyDown}
         placeholder="Search employers, tickers, jobs…"
         role="combobox"
@@ -200,9 +230,9 @@ export default function SiteSearch() {
         >
           <ResultsBody
             query={query}
-            items={items}
-            loading={loading}
-            employerCount={counts.employers}
+            items={visibleItems}
+            loading={searching}
+            employerCount={visibleEmployerCount}
             handlers={{ active, onHover: setActive, onGo: go }}
           />
         </div>

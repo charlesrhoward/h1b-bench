@@ -31,16 +31,28 @@ const PAGE_SIZE = 1000;
 
 /** Every row of a small table, paged. Failed reads must not cache a partial map. */
 async function fetchAllRows<T>(table: string, columns: string): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
+  const first = await supabase
+    .from(table)
+    .select(columns, { count: "exact" })
+    .order("employer_id")
+    .range(0, PAGE_SIZE - 1).throwOnError();
+  if (first.count == null) throw new Error(`${table}: missing row count`);
+  const total = first.count;
+  const rows = [...((first.data ?? []) as T[])];
+  if (rows.length < Math.min(PAGE_SIZE, total)) throw new Error(`${table}: row count changed during pagination`);
+  for (let from = PAGE_SIZE; from < total; from += PAGE_SIZE) {
     const { data } = await supabase
       .from(table)
       .select(columns)
       .order("employer_id")
       .range(from, from + PAGE_SIZE - 1).throwOnError();
-    rows.push(...(data as T[]));
-    if (data.length < PAGE_SIZE) return rows;
+    const expected = Math.min(PAGE_SIZE, total - from);
+    const page = (data ?? []) as T[];
+    if (page.length < expected) throw new Error(`${table}: row count changed during pagination`);
+    rows.push(...page);
   }
+  if (rows.length !== total) throw new Error(`${table}: row count changed during pagination`);
+  return rows;
 }
 
 /** SEC company names carry state tags ("APPLIED MATERIALS INC /DE", "QUALCOMM INC/DE"). Drop them for display. */
