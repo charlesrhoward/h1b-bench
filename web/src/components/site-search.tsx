@@ -75,6 +75,13 @@ function resultHref(active: number, items: Item[], loading: boolean, query: stri
   return loading ? null : viewAllHref(query);
 }
 
+function searchState(term: string, itemsQuery: string, failedQuery: string, loading: boolean) {
+  const current = itemsQuery === term;
+  const failed = term.length >= 2 && !current && failedQuery === term;
+  const searching = loading || (term.length >= 2 && !current && !failed);
+  return { current, failed, searching };
+}
+
 export default function SiteSearch() {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -83,6 +90,7 @@ export default function SiteSearch() {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [itemsQuery, setItemsQuery] = useState("");
+  const [failedQuery, setFailedQuery] = useState("");
   const [counts, setCounts] = useState({ employers: 0, occupations: 0 });
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -122,6 +130,7 @@ export default function SiteSearch() {
       if (term.length < 2) {
         setItems([]);
         setItemsQuery("");
+        setFailedQuery("");
         setCounts({ employers: 0, occupations: 0 });
         setLoading(false);
         return;
@@ -131,16 +140,21 @@ export default function SiteSearch() {
         const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`, {
           signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          setFailedQuery(term);
+          return;
+        }
         const data = (await res.json()) as SearchResponse;
         if (controller.signal.aborted) return;
         setItems(toItems(data));
         setItemsQuery(term);
+        setFailedQuery("");
         setCounts({ employers: data.employers.length, occupations: data.occupations.length });
         setActive(0);
         if (!dismissedRef.current) setOpen(true);
       } catch {
         // aborted or offline — keep previous state
+        if (!controller.signal.aborted) setFailedQuery(term);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -160,10 +174,9 @@ export default function SiteSearch() {
   );
 
   const term = query.trim();
-  const currentResults = itemsQuery === term;
+  const { current: currentResults, failed, searching } = searchState(term, itemsQuery, failedQuery, loading);
   const visibleItems = currentResults ? items : [];
   const visibleEmployerCount = currentResults ? counts.employers : 0;
-  const searching = loading || (term.length >= 2 && !currentResults);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -232,6 +245,7 @@ export default function SiteSearch() {
             query={query}
             items={visibleItems}
             loading={searching}
+            failed={failed}
             employerCount={visibleEmployerCount}
             handlers={{ active, onHover: setActive, onGo: go }}
           />
@@ -245,22 +259,18 @@ function ResultsBody({
   query,
   items,
   loading,
+  failed,
   employerCount,
   handlers,
 }: {
   query: string;
   items: Item[];
   loading: boolean;
+  failed: boolean;
   employerCount: number;
   handlers: RowHandlers;
 }) {
-  if (items.length === 0) {
-    return (
-      <p className="px-4 py-6 text-center text-sm text-neutral-secondary">
-        {loading ? "Searching…" : `No matches for “${query.trim()}”`}
-      </p>
-    );
-  }
+  if (items.length === 0) return <EmptyResults query={query} loading={loading} failed={failed} />;
   const viewAllIndex = items.length;
   const { active, onHover, onGo } = handlers;
   return (
@@ -286,6 +296,20 @@ function ResultsBody({
         View all employers matching “{query.trim()}” →
       </button>
     </>
+  );
+}
+
+function emptyMessage(query: string, loading: boolean, failed: boolean): string {
+  if (loading) return "Searching…";
+  if (failed) return "Search unavailable. Try again.";
+  return `No matches for “${query.trim()}”`;
+}
+
+function EmptyResults({ query, loading, failed }: { query: string; loading: boolean; failed: boolean }) {
+  return (
+    <p className="px-4 py-6 text-center text-sm text-neutral-secondary">
+      {emptyMessage(query, loading, failed)}
+    </p>
   );
 }
 
