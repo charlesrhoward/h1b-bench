@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { supabase } from "./supabase";
+import { readAllPages } from "./paginated";
 import type { Headcount } from "./workforce";
 
 export type EmployerYearStat = {
@@ -174,26 +175,27 @@ export async function getJobStats(year = 2026, limit = 50, q?: string) {
 /** Rows per request; the API returns at most 1,000 rows at a time. */
 const SITEMAP_PAGE_SIZE = 1000;
 
+type SitemapRow = { employer_id: number; employers: { name: string } | null };
+
 /**
  * Employers with at least `minFilings` H-1B LCAs in one fiscal year, for sitemap.xml.
  * Small filers are left out so the sitemap lists pages with enough data to be useful.
+ * A read that changes mid-pagination throws, so a partial sitemap is never cached.
  */
 export async function getSitemapEmployers(fiscalYear: number, minFilings: number) {
-  const employers: { id: number; name: string }[] = [];
-  for (let from = 0; ; from += SITEMAP_PAGE_SIZE) {
-    const { data } = await supabase
+  const rows = await readAllPages("sitemap employers", SITEMAP_PAGE_SIZE, async (from, to, withCount) => {
+    const { data, count } = await supabase
       .from("employer_year_stats")
-      .select("employer_id, employers(name)")
+      .select("employer_id, employers(name)", withCount ? { count: "exact" } : undefined)
       .eq("visa_class", "H-1B")
       .eq("fiscal_year", fiscalYear)
       .gte("filings", minFilings)
       .order("employer_id")
-      .range(from, from + SITEMAP_PAGE_SIZE - 1).throwOnError();
+      .range(from, to).throwOnError();
     // PostgREST returns the many-to-one join as an object; the untyped client infers an array.
-    const rows = data as unknown as { employer_id: number; employers: { name: string } | null }[];
-    employers.push(...rows.map((row) => ({ id: Number(row.employer_id), name: row.employers?.name ?? "" })));
-    if (data.length < SITEMAP_PAGE_SIZE) return employers;
-  }
+    return { rows: (data ?? []) as unknown as SitemapRow[], count };
+  });
+  return rows.map((row) => ({ id: Number(row.employer_id), name: row.employers?.name ?? "" }));
 }
 
 /** USCIS approvals per fiscal year, from the "Characteristics of H-1B" reports. */
