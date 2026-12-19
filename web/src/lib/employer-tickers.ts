@@ -29,7 +29,11 @@ export type TickerMap = {
 
 const PAGE_SIZE = 1000;
 
-/** Every row of a small table, paged. Failed reads must not cache a partial map. */
+/**
+ * Every row of a small table, paged. Failed reads must not cache a partial map.
+ * Page sizes and the final total are checked against the first page's exact count.
+ * A reload that finishes between two pages with the same total is not detected.
+ */
 async function fetchAllRows<T>(table: string, columns: string): Promise<T[]> {
   const first = await supabase
     .from(table)

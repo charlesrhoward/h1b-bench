@@ -193,7 +193,8 @@ async function fetchSitemapPage(fiscalYear: number, minFilings: number, from: nu
  * Employers with at least `minFilings` H-1B LCAs in one fiscal year, for sitemap.xml.
  * Small filers are left out so the sitemap lists pages with enough data to be useful.
  * Rows are checked against the first page's exact count so a reload during pagination
- * throws instead of caching a partial sitemap.
+ * throws instead of caching a partial sitemap. A same-size reload between pages is not
+ * detected.
  */
 export async function getSitemapEmployers(fiscalYear: number, minFilings: number) {
   const first = await fetchSitemapPage(fiscalYear, minFilings, 0, true);
