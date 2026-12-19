@@ -69,6 +69,17 @@ export function resultHref(active: number, items: Item[], searching: boolean, qu
   return searching ? null : viewAllHref(query);
 }
 
+export type SearchResponseAction = { commit: boolean; open: boolean };
+
+/**
+ * What to do with a response for the current query. An aborted request is dropped; a
+ * dismissed request still stores its results, but does not reopen the dropdown.
+ */
+export function searchResponseAction(aborted: boolean, dismissed: boolean): SearchResponseAction {
+  if (aborted) return { commit: false, open: false };
+  return { commit: true, open: !dismissed };
+}
+
 export type SearchViewInput = {
   term: string;
   itemsQuery: string;

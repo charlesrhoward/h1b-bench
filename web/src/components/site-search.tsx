@@ -7,6 +7,7 @@ import {
   itemKey,
   nextActive,
   resultHref,
+  searchResponseAction,
   searchView,
   toItems,
   viewAllHref,
@@ -87,13 +88,14 @@ export default function SiteSearch() {
       }
       try {
         const data = await requestSearch(term, controller.signal);
-        if (controller.signal.aborted || dismissedRef.current) return;
+        const action = searchResponseAction(controller.signal.aborted, dismissedRef.current);
+        if (!action.commit) return;
         setItems(toItems(data));
         setCounts({ employers: data.employers.length, occupations: data.occupations.length });
         setItemsQuery(term);
         setErrorQuery("");
         setActive(0);
-        setOpen(true);
+        if (action.open) setOpen(true);
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
         console.error(error);

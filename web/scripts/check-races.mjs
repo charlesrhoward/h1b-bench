@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { nextActive, resultHref, searchView, toItems, viewAllHref } from "../src/lib/site-search-model.ts";
+import { nextActive, resultHref, searchResponseAction, searchView, toItems, viewAllHref } from "../src/lib/site-search-model.ts";
 import { readAllPages } from "../src/lib/paginated.ts";
 
 /** A table that can be made to change between page requests. */
@@ -83,6 +83,12 @@ assert.equal(resultHref(2, items, false, "acme"), "/employers?q=acme");
 assert.equal(resultHref(0, [], true, "acme"), null);
 assert.equal(resultHref(0, [], false, "acme"), "/employers?q=acme");
 assert.equal(resultHref(0, [], true, ""), null);
+
+// A dismissed response still stores its results so refocusing does not spin forever.
+assert.deepEqual(searchResponseAction(false, false), { commit: true, open: true });
+assert.deepEqual(searchResponseAction(false, true), { commit: true, open: false });
+assert.deepEqual(searchResponseAction(true, false), { commit: false, open: false });
+assert.deepEqual(searchResponseAction(true, true), { commit: false, open: false });
 
 const counts = { employers: 1, occupations: 1 };
 const loaded = searchView({ term: "acme", itemsQuery: "acme", errorQuery: "", items, counts });
