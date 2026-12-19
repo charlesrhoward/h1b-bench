@@ -106,6 +106,10 @@ assert.deepEqual(failed, { items: [], employerCount: 0, failed: true, searching:
 const retry = searchView({ term: "zzzz", itemsQuery: "", errorQuery: "other", items: [], counts: { employers: 0, occupations: 0 } });
 assert.deepEqual(retry, { items: [], employerCount: 0, failed: false, searching: true });
 
+// Results stored while the dropdown was dismissed render on refocus, not a spinner.
+const refocused = searchView({ term: "acme", itemsQuery: "acme", errorQuery: "", items, counts });
+assert.deepEqual(refocused, { items, employerCount: 1, failed: false, searching: false });
+
 // Short terms never show results, errors, or a spinner.
 const short = searchView({ term: "z", itemsQuery: "", errorQuery: "", items, counts });
 assert.deepEqual(short, { items: [], employerCount: 0, failed: false, searching: false });
