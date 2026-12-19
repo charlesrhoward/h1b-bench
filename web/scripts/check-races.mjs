@@ -110,8 +110,10 @@ assert.deepEqual(retry, { items: [], employerCount: 0, failed: false, searching:
 const refocused = searchView({ term: "acme", itemsQuery: "acme", errorQuery: "", items, counts });
 assert.deepEqual(refocused, { items, employerCount: 1, failed: false, searching: false });
 
-// Short terms never show results, errors, or a spinner.
+// Short and empty terms never show results, errors, or a spinner.
 const short = searchView({ term: "z", itemsQuery: "", errorQuery: "", items, counts });
 assert.deepEqual(short, { items: [], employerCount: 0, failed: false, searching: false });
+const blank = searchView({ term: "", itemsQuery: "acme", errorQuery: "acme", items, counts });
+assert.deepEqual(blank, { items: [], employerCount: 0, failed: false, searching: false });
 
 process.stdout.write("Race-condition guards passed.\n");
