@@ -5,14 +5,14 @@ import { useRouter } from "next/navigation";
 import {
   DEBOUNCE_MS,
   MIN_QUERY_LENGTH,
+  applySearchFailure,
+  applySearchResponse,
   clearSearchError,
-  failedSearch,
   idleSearch,
   itemKey,
   nextActive,
   resultHref,
   searchView,
-  settledSearch,
   viewAllHref,
   type EmployerHit,
   type Item,
@@ -79,14 +79,14 @@ export default function SiteSearch() {
         });
         if (!res.ok) throw new Error(`Search: HTTP ${res.status}`);
         const data = (await res.json()) as SearchResponse;
-        if (controller.signal.aborted) return;
-        const settled = settledSearch(term, data, dismissedRef.current);
+        const settled = applySearchResponse(term, data, controller.signal.aborted, dismissedRef.current);
+        if (!settled) return;
         setSearch(settled.state);
         setActive(0);
         if (settled.open) setOpen(true);
       } catch {
-        if (controller.signal.aborted) return;
-        setSearch(failedSearch(term));
+        const failure = applySearchFailure(term, controller.signal.aborted);
+        if (failure) setSearch(failure);
       }
     }, DEBOUNCE_MS);
     return () => {

@@ -64,10 +64,15 @@ async function buildTickerMap(): Promise<TickerMap> {
     fetchAllRows<{ employer_id: number; ticker: string }>("employer_tickers", "employer_id, ticker"),
     fetchAllRows<EmployerParent>("employer_parents", "employer_id, parent_ticker, parent_name, relation, filed, source_url"),
   ]);
+  const byId = new Map(tickers.map((r) => [Number(r.employer_id), r.ticker]));
+  const parentById = new Map(parents.map((p) => [Number(p.employer_id), { ...p, parent_name: displaySecName(p.parent_name) }]));
+  // An equal-count reload between pages can shift the offset window and repeat one employer_id.
+  if (byId.size !== tickers.length) throw new Error("employer_tickers: duplicate employer_id during pagination");
+  if (parentById.size !== parents.length) throw new Error("employer_parents: duplicate employer_id during pagination");
   return {
-    byId: new Map(tickers.map((r) => [Number(r.employer_id), r.ticker])),
+    byId,
     byTicker: new Map(tickers.map((r) => [r.ticker.toUpperCase(), Number(r.employer_id)])),
-    parentById: new Map(parents.map((p) => [Number(p.employer_id), { ...p, parent_name: displaySecName(p.parent_name) }])),
+    parentById,
     byParentTicker: groupByParentTicker(parents),
   };
 }

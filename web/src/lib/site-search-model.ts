@@ -84,6 +84,18 @@ export function failedSearch(term: string): SearchState {
   return { items: [], counts: EMPTY_COUNTS, itemsQuery: "", errorQuery: term };
 }
 
+/** Applies a response only when its request is still current; null means the response is stale. */
+export function applySearchResponse(term: string, data: SearchResponse, aborted: boolean, dismissed: boolean) {
+  if (aborted) return null;
+  return settledSearch(term, data, dismissed);
+}
+
+/** Applies a failure only when its request is still current; null means the response is stale. */
+export function applySearchFailure(term: string, aborted: boolean): SearchState | null {
+  if (aborted) return null;
+  return failedSearch(term);
+}
+
 /** Retyping clears the old failure so the debounce shows a fresh search, not the stale error. */
 export function clearSearchError(state: SearchState): SearchState {
   return state.errorQuery ? { ...state, errorQuery: "" } : state;

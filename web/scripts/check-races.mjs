@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readAllPages } from "../src/lib/paginated.ts";
 import {
+  applySearchFailure,
+  applySearchResponse,
   clearSearchError,
   failedSearch,
   idleSearch,
@@ -147,5 +149,14 @@ const reopened = searchView({ term: "acme", state: dismissed.state });
 assert.deepEqual(reopened, { items, employerCount: 1, failed: false, searching: false });
 const undismissed = settledSearch("acme", response, false);
 assert.equal(undismissed.open, true);
+
+// The effect's stale-response guards: an aborted response changes nothing, even when it
+// already parsed JSON or failed; a live response keeps the dismissal decision.
+assert.equal(applySearchResponse("acme", response, true, false), null);
+const liveDismissed = applySearchResponse("acme", response, false, true);
+assert.equal(liveDismissed?.open, false);
+assert.deepEqual(liveDismissed?.state.items, items);
+assert.equal(applySearchFailure("acme", true), null);
+assert.deepEqual(applySearchFailure("acme", false), failedSearch("acme"));
 
 process.stdout.write("Pagination guard and search race checks passed.\n");
