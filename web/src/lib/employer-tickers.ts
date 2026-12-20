@@ -31,7 +31,7 @@ export type TickerMap = {
 const PAGE_SIZE = 1000;
 
 /** Every row of a small table, paged. Failed reads must not cache a partial map. */
-async function fetchAllRows<T>(table: string, columns: string): Promise<T[]> {
+async function fetchAllRows<T extends { employer_id: number | string }>(table: string, columns: string): Promise<T[]> {
   return readAllPages(table, PAGE_SIZE, async (from, to, withCount) => {
     const { data, count, error } = await supabase
       .from(table)
@@ -39,7 +39,7 @@ async function fetchAllRows<T>(table: string, columns: string): Promise<T[]> {
       .order("employer_id")
       .range(from, to);
     return { data: data as T[] | null, count, error };
-  });
+  }, (row) => Number(row.employer_id));
 }
 
 /** SEC company names carry state tags ("APPLIED MATERIALS INC /DE", "QUALCOMM INC/DE"). Drop them for display. */

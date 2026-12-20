@@ -5,13 +5,12 @@ import { useRouter } from "next/navigation";
 import {
   DEBOUNCE_MS,
   MIN_QUERY_LENGTH,
-  applySearchFailure,
-  applySearchResponse,
   clearSearchError,
   idleSearch,
   itemKey,
   nextActive,
   resultHref,
+  runSearch,
   searchView,
   viewAllHref,
   type EmployerHit,
@@ -23,6 +22,12 @@ import {
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 const money = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
+
+async function requestSearch(term: string, signal: AbortSignal): Promise<SearchResponse> {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`, { signal });
+  if (!res.ok) throw new Error(`Search: HTTP ${res.status}`);
+  return (await res.json()) as SearchResponse;
+}
 
 type RowHandlers = {
   active: number;
@@ -73,21 +78,12 @@ export default function SiteSearch() {
     // A new term re-enables the dropdown; a late response for an older term is aborted.
     dismissedRef.current = false;
     const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(term)}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(`Search: HTTP ${res.status}`);
-        const data = (await res.json()) as SearchResponse;
-        const settled = applySearchResponse(term, data, controller.signal.aborted, dismissedRef.current);
-        if (!settled) return;
-        setSearch(settled.state);
-        setActive(0);
-        if (settled.open) setOpen(true);
-      } catch {
-        const failure = applySearchFailure(term, controller.signal.aborted);
-        if (failure) setSearch(failure);
-      }
+      const outcome = await runSearch(term, controller.signal, () => dismissedRef.current, requestSearch);
+      if (!outcome) return;
+      setSearch(outcome.state);
+      if (outcome.status === "failed") return;
+      setActive(0);
+      if (outcome.open) setOpen(true);
     }, DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);

@@ -96,6 +96,30 @@ export function applySearchFailure(term: string, aborted: boolean): SearchState 
   return failedSearch(term);
 }
 
+export type SearchOutcome =
+  | { status: "settled"; state: SearchState; open: boolean }
+  | { status: "failed"; state: SearchState };
+
+/**
+ * Runs one search request and turns its result into the next state. An aborted request
+ * changes nothing; a response that lands after dismissal is stored but does not reopen.
+ */
+export async function runSearch(
+  term: string,
+  signal: AbortSignal,
+  isDismissed: () => boolean,
+  fetcher: (term: string, signal: AbortSignal) => Promise<SearchResponse>,
+): Promise<SearchOutcome | null> {
+  try {
+    const data = await fetcher(term, signal);
+    const settled = applySearchResponse(term, data, signal.aborted, isDismissed());
+    return settled ? { status: "settled", ...settled } : null;
+  } catch {
+    const state = applySearchFailure(term, signal.aborted);
+    return state ? { status: "failed", state } : null;
+  }
+}
+
 /** Retyping clears the old failure so the debounce shows a fresh search, not the stale error. */
 export function clearSearchError(state: SearchState): SearchState {
   return state.errorQuery ? { ...state, errorQuery: "" } : state;

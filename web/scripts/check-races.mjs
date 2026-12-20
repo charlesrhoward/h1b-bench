@@ -8,6 +8,7 @@ import {
   idleSearch,
   nextActive,
   resultHref,
+  runSearch,
   searchView,
   settledSearch,
   toItems,
@@ -80,6 +81,22 @@ function table(initial, { pageSize = 2, firstShort = false, shortAt = -1, missin
 {
   const failing = async () => ({ data: null, count: null, error: { message: "timeout" } });
   await assert.rejects(() => readAllPages("t", 2, failing), /t: timeout/);
+}
+{
+  // Equal-count reload shifting the offset window keeps page lengths valid but repeats a row.
+  const shifted = async () => {
+    const t = table([10, 20, 30, 40, 50]);
+    const paged = async (from, to, withCount) => {
+      if (from > 0) t.setRows([5, 10, 20, 30, 40]);
+      return t.fetchPage(from, to, withCount);
+    };
+    return readAllPages("t", t.pageSize, paged, (row) => row);
+  };
+  await assert.rejects(shifted, /t: duplicate row during pagination/);
+}
+{
+  const t = table([1, 2, 3, 4, 5]);
+  assert.deepEqual(await readAllPages("t", t.pageSize, t.fetchPage, (row) => row), [1, 2, 3, 4, 5]);
 }
 
 const employerHref = "/employers/acme-1";
@@ -158,5 +175,33 @@ assert.equal(liveDismissed?.open, false);
 assert.deepEqual(liveDismissed?.state.items, items);
 assert.equal(applySearchFailure("acme", true), null);
 assert.deepEqual(applySearchFailure("acme", false), failedSearch("acme"));
+
+// The async runner owns the request wiring: abort during the fetch, abort before a rejection,
+// dismissal after the fetch, and a live failure.
+const live = new AbortController();
+const settledOutcome = await runSearch("acme", live.signal, () => false, async () => response);
+assert.equal(settledOutcome?.status, "settled");
+assert.equal(settledOutcome?.open, true);
+const dismissedLive = new AbortController();
+const dismissedOutcome = await runSearch("acme", dismissedLive.signal, () => true, async () => response);
+assert.equal(dismissedOutcome?.status, "settled");
+assert.equal(dismissedOutcome?.open, false);
+const abortedLive = new AbortController();
+const abortedOutcome = await runSearch("acme", abortedLive.signal, () => false, async () => {
+  abortedLive.abort();
+  return response;
+});
+assert.equal(abortedOutcome, null);
+const liveFailure = new AbortController();
+assert.deepEqual(
+  await runSearch("zzzz", liveFailure.signal, () => false, async () => { throw new Error("offline"); }),
+  { status: "failed", state: failedSearch("zzzz") },
+);
+const abortedFailure = new AbortController();
+const abortedFailureOutcome = await runSearch("zzzz", abortedFailure.signal, () => false, async () => {
+  abortedFailure.abort();
+  throw new Error("offline");
+});
+assert.equal(abortedFailureOutcome, null);
 
 process.stdout.write("Pagination guard and search race checks passed.\n");

@@ -179,19 +179,26 @@ const SITEMAP_PAGE_SIZE = 1000;
  * Employers with at least `minFilings` H-1B LCAs in one fiscal year, for sitemap.xml.
  * Small filers are left out so the sitemap lists pages with enough data to be useful.
  */
+type SitemapPageRow = { employer_id: number; employers: { name: string } | null };
+
 export async function getSitemapEmployers(fiscalYear: number, minFilings: number) {
-  const pages = await readAllPages("sitemap employers", SITEMAP_PAGE_SIZE, (from, to, withCount) =>
-    supabase
-      .from("employer_year_stats")
-      .select("employer_id, employers(name)", withCount ? { count: "exact" as const } : undefined)
-      .eq("visa_class", "H-1B")
-      .eq("fiscal_year", fiscalYear)
-      .gte("filings", minFilings)
-      .order("employer_id")
-      .range(from, to),
+  const rows = await readAllPages<SitemapPageRow>(
+    "sitemap employers",
+    SITEMAP_PAGE_SIZE,
+    async (from, to, withCount) => {
+      const { data, count, error } = await supabase
+        .from("employer_year_stats")
+        .select("employer_id, employers(name)", withCount ? { count: "exact" as const } : undefined)
+        .eq("visa_class", "H-1B")
+        .eq("fiscal_year", fiscalYear)
+        .gte("filings", minFilings)
+        .order("employer_id")
+        .range(from, to);
+      // PostgREST returns the many-to-one join as an object; the untyped client infers an array.
+      return { data: data as unknown as SitemapPageRow[] | null, count, error };
+    },
+    (row) => Number(row.employer_id),
   );
-  // PostgREST returns the many-to-one join as an object; the untyped client infers an array.
-  const rows = pages as unknown as { employer_id: number; employers: { name: string } | null }[];
   return rows.map((row) => ({ id: Number(row.employer_id), name: row.employers?.name ?? "" }));
 }
 
