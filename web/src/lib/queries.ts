@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { supabase } from "./supabase";
+import { readAllPages } from "./paginated";
 import type { Headcount } from "./workforce";
 
 export type EmployerYearStat = {
@@ -178,22 +179,27 @@ const SITEMAP_PAGE_SIZE = 1000;
  * Employers with at least `minFilings` H-1B LCAs in one fiscal year, for sitemap.xml.
  * Small filers are left out so the sitemap lists pages with enough data to be useful.
  */
+type SitemapPageRow = { employer_id: number; employers: { name: string } | null };
+
 export async function getSitemapEmployers(fiscalYear: number, minFilings: number) {
-  const employers: { id: number; name: string }[] = [];
-  for (let from = 0; ; from += SITEMAP_PAGE_SIZE) {
-    const { data } = await supabase
-      .from("employer_year_stats")
-      .select("employer_id, employers(name)")
-      .eq("visa_class", "H-1B")
-      .eq("fiscal_year", fiscalYear)
-      .gte("filings", minFilings)
-      .order("employer_id")
-      .range(from, from + SITEMAP_PAGE_SIZE - 1).throwOnError();
-    // PostgREST returns the many-to-one join as an object; the untyped client infers an array.
-    const rows = data as unknown as { employer_id: number; employers: { name: string } | null }[];
-    employers.push(...rows.map((row) => ({ id: Number(row.employer_id), name: row.employers?.name ?? "" })));
-    if (data.length < SITEMAP_PAGE_SIZE) return employers;
-  }
+  const rows = await readAllPages<SitemapPageRow>(
+    "sitemap employers",
+    SITEMAP_PAGE_SIZE,
+    async (from, to, withCount) => {
+      const { data, count, error } = await supabase
+        .from("employer_year_stats")
+        .select("employer_id, employers(name)", withCount ? { count: "exact" as const } : undefined)
+        .eq("visa_class", "H-1B")
+        .eq("fiscal_year", fiscalYear)
+        .gte("filings", minFilings)
+        .order("employer_id")
+        .range(from, to);
+      // PostgREST returns the many-to-one join as an object; the untyped client infers an array.
+      return { data: data as unknown as SitemapPageRow[] | null, count, error };
+    },
+    (row) => Number(row.employer_id),
+  );
+  return rows.map((row) => ({ id: Number(row.employer_id), name: row.employers?.name ?? "" }));
 }
 
 /** USCIS approvals per fiscal year, from the "Characteristics of H-1B" reports. */

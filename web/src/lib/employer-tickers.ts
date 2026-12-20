@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { supabase } from "./supabase";
 import { employerPath, type EmployerRef } from "./employer-path";
+import { readAllPages } from "./paginated";
 
 /**
  * Stock tickers for employers. Server only.
@@ -30,17 +31,15 @@ export type TickerMap = {
 const PAGE_SIZE = 1000;
 
 /** Every row of a small table, paged. Failed reads must not cache a partial map. */
-async function fetchAllRows<T>(table: string, columns: string): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data } = await supabase
+async function fetchAllRows<T extends { employer_id: number | string }>(table: string, columns: string): Promise<T[]> {
+  return readAllPages(table, PAGE_SIZE, async (from, to, withCount) => {
+    const { data, count, error } = await supabase
       .from(table)
-      .select(columns)
+      .select(columns, withCount ? { count: "exact" as const } : undefined)
       .order("employer_id")
-      .range(from, from + PAGE_SIZE - 1).throwOnError();
-    rows.push(...(data as T[]));
-    if (data.length < PAGE_SIZE) return rows;
-  }
+      .range(from, to);
+    return { data: data as T[] | null, count, error };
+  }, (row) => Number(row.employer_id));
 }
 
 /** SEC company names carry state tags ("APPLIED MATERIALS INC /DE", "QUALCOMM INC/DE"). Drop them for display. */
